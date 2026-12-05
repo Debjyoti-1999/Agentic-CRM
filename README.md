@@ -74,29 +74,23 @@ Supporting modules: `config.py` (settings from environment), `errors.py` (error 
 
 Copy `.env.example` to `.env` and fill in real values. **Never commit `.env`.**
 
-### Required
 
-| Variable | Used by | Description |
-|---|---|---|
-| `CRM_MYSQL_USER` | server | MySQL user. Startup fails if missing. |
-| `CRM_MYSQL_PASSWORD` | server | MySQL password. Startup fails if missing. |
-| `CRM_MYSQL_DATABASE` | server | MySQL database name. Startup fails if missing. |
-| `ANTHROPIC_API_KEY` | agent | Anthropic API key for the Claude model. Not read by the server. |
-
-### Optional (defaults shown)
-
-| Variable | Default | Description |
-|---|---|---|
-| `CRM_MYSQL_HOST` | `127.0.0.1` | MySQL host |
-| `CRM_MYSQL_PORT` | `3306` | MySQL port |
-| `CRM_MYSQL_POOL_SIZE` | `5` | Number of pooled MySQL connections |
-| `CRM_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
-| `CRM_DEFAULT_TENANT` | `default` | Tenant ID used for idempotency records and CRM external IDs |
-| `CRM_MAX_RETRIES` | `3` | Total attempts for transient CRM errors |
-| `CRM_IDEMPOTENCY_LEASE_SECONDS` | `60` | How long an in-progress operation holds its lease before another caller may take over |
-| `CRM_CONNECT_TIMEOUT_SECONDS` | `3` | CRM connect timeout |
-| `CRM_READ_TIMEOUT_SECONDS` | `8` | CRM read timeout |
-| `CRM_DB_PATH` | `crm_state.db` | Legacy local state path |
+| Variable | Required | Default | Used by | Description |
+|---|---|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes | none | agent | Anthropic API key for the Claude model. Not read by the server. |
+| `CRM_MYSQL_USER` | Yes | none | server | MySQL user. Startup fails if missing. |
+| `CRM_MYSQL_PASSWORD` | Yes | none | server | MySQL password. Startup fails if missing. |
+| `CRM_MYSQL_DATABASE` | Yes | none | server | MySQL database name. Startup fails if missing. |
+| `CRM_MYSQL_HOST` | No | `127.0.0.1` | server | MySQL host |
+| `CRM_MYSQL_PORT` | No | `3306` | server | MySQL port |
+| `CRM_MYSQL_POOL_SIZE` | No | `5` | server | Number of pooled MySQL connections |
+| `CRM_LOG_LEVEL` | No | `INFO` | server | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `CRM_DEFAULT_TENANT` | No | `default` | server | Tenant ID used for idempotency records and CRM external IDs |
+| `CRM_MAX_RETRIES` | No | `3` | server | Total attempts for transient CRM errors |
+| `CRM_IDEMPOTENCY_LEASE_SECONDS` | No | `60` | server | How long an in-progress operation holds its lease before another caller may take over |
+| `CRM_CONNECT_TIMEOUT_SECONDS` | No | `3` | server | CRM connect timeout |
+| `CRM_READ_TIMEOUT_SECONDS` | No | `8` | server | CRM read timeout |
+| `CRM_DB_PATH` | No | `crm_state.db` | server | Legacy local state path |
 
 ### `.env.example`
 
@@ -109,12 +103,13 @@ CRM_MYSQL_USER=your_mysql_user
 CRM_MYSQL_PASSWORD=your_mysql_password
 CRM_MYSQL_DATABASE=your_database_name
 CRM_MYSQL_POOL_SIZE=5
-
-# Optional
-# CRM_LOG_LEVEL=INFO
-# CRM_DEFAULT_TENANT=default
-# CRM_MAX_RETRIES=3
-# CRM_IDEMPOTENCY_LEASE_SECONDS=60
+CRM_LOG_LEVEL=INFO
+CRM_DEFAULT_TENANT=default
+CRM_MAX_RETRIES=3
+CRM_IDEMPOTENCY_LEASE_SECONDS=60
+CRM_CONNECT_TIMEOUT_SECONDS=3
+CRM_READ_TIMEOUT_SECONDS=8
+CRM_DB_PATH=crm_state.db
 ```
 
 Notes on the file format:
@@ -152,19 +147,6 @@ The agent never needs the MySQL credentials. It talks to the server over HTTP.
 
 2. **Open `agent.ipynb`** and run the cells in order. The notebook loads the MCP tools, builds the agent, and starts the chat loop.
 
-## Troubleshooting
-
-| Symptom | Likely cause |
-|---|---|
-| `Missing required environment variable: CRM_MYSQL_...` | The variable is not set, or `.env` is not being loaded. Check its location and name (not `.env.txt`). |
-| Log shows `db=None` | `.env` not loaded, or `config.py` uses `str(os.environ.get(...))` instead of a required check. |
-| `Access denied for user` | Wrong MySQL user or password. |
-| `Unknown database` | The database has not been created. |
-| `Can't connect to MySQL server` | MySQL is not running, or the host/port is wrong. |
-| `TypeError: ... unexpected keyword argument` on startup | A `Settings` field is missing in `config.py`, or a constructor signature changed. |
-| Agent error: `tool_use ids were found without tool_result blocks` | A tool call was saved in the thread without a result (for example, the server was killed mid-call). Use a new `thread_id`, or repair the thread with a `ToolMessage`. |
-| Tools fail after a server restart | Confirm the server is up and uses `stateless_http=True`, then re-run the `get_tools()` cell. |
-
 ## Reliability design (summary)
 
 - **Deterministic idempotency key and request fingerprint** stored in MySQL, so a retried `create_lead` replays the saved result instead of creating a duplicate.
@@ -173,10 +155,3 @@ The agent never needs the MySQL credentials. It talks to the server over HTTP.
 - **Reconcile through `external_id`** after an unknown outcome (for example, a timeout after the CRM committed), so the server checks the CRM before creating again.
 - **Bounded retries with exponential backoff and jitter** for transient errors only. Unknown outcomes are never blindly retried.
 - **Minimal stored results** (IDs and status only), so no personal data is kept in the idempotency table.
-
-## Security
-
-- Never commit `.env`, API keys, or passwords. If a secret is ever committed or shared, rotate it. Deleting it from a file does not remove it from git history.
-- Run `git status` before each commit to confirm `.env` is not tracked.
-- The MCP endpoint has no authentication and binds to `127.0.0.1`. Add authentication before exposing it beyond localhost.
-- The CRM client is an in-memory simulator. Leads do not persist across server restarts, while idempotency records do.
